@@ -4,7 +4,7 @@ import plotly.express as px
 
 
 # ============================================================
-# CONFIGURACIÓN DE LA APLICACIÓN
+# CONFIGURACIÓN
 # ============================================================
 
 st.set_page_config(
@@ -40,8 +40,8 @@ st.markdown(
 st.sidebar.header("📁 Cargar datos")
 
 archivo = st.sidebar.file_uploader(
-    "Selecciona un archivo Excel o CSV",
-    type=["xlsx", "csv"]
+    "Selecciona un archivo CSV o Excel",
+    type=["csv", "xlsx"]
 )
 
 
@@ -50,52 +50,57 @@ archivo = st.sidebar.file_uploader(
 # ============================================================
 
 def cargar_datos(archivo):
-    """
-    Lee un archivo CSV o Excel y devuelve un DataFrame.
-    """
+    """Carga un archivo CSV o Excel."""
 
     if archivo.name.lower().endswith(".csv"):
         return pd.read_csv(archivo)
 
-    if archivo.name.lower().endswith(".xlsx"):
+    elif archivo.name.lower().endswith(".xlsx"):
         return pd.read_excel(archivo)
 
     return None
 
 
 def preparar_datos(df):
-    """
-    Limpia y prepara las columnas necesarias para el análisis.
-    """
+    """Prepara los datos para el análisis."""
 
     df = df.copy()
 
-    # Eliminar espacios innecesarios en los nombres de columnas
+    # Eliminar espacios en nombres de columnas
     df.columns = df.columns.str.strip()
 
-    # Convertir Fecha
-    if "Fecha" in df.columns:
-        df["Fecha"] = pd.to_datetime(
-            df["Fecha"],
+    # Convertir fecha
+    df["Date"] = pd.to_datetime(
+        df["Date"],
+        errors="coerce"
+    )
+
+    # Convertir columnas numéricas
+    columnas_numericas = [
+        "Units",
+        "UnitPrice",
+        "DiscountPct",
+        "Revenue"
+    ]
+
+    for columna in columnas_numericas:
+
+        df[columna] = pd.to_numeric(
+            df[columna],
             errors="coerce"
         )
 
-    # Convertir Ventas a número
-    if "Ventas" in df.columns:
-        df["Ventas"] = pd.to_numeric(
-            df["Ventas"],
-            errors="coerce"
-        )
+    # Eliminar registros sin fecha o revenue
+    df = df.dropna(
+        subset=["Date", "Revenue"]
+    )
 
-    # Eliminar registros sin fecha o ventas
-    if "Fecha" in df.columns and "Ventas" in df.columns:
-        df = df.dropna(
-            subset=["Fecha", "Ventas"]
-        )
-
-    # Crear columna de mes
-    if "Fecha" in df.columns:
-        df["Mes"] = df["Fecha"].dt.to_period("M").astype(str)
+    # Crear mes desde Date como respaldo
+    df["Month_Analysis"] = (
+        df["Date"]
+        .dt.to_period("M")
+        .astype(str)
+    )
 
     return df
 
@@ -109,14 +114,19 @@ if archivo is not None:
     try:
 
         # --------------------------------------------------------
-        # CARGAR DATOS
+        # CARGAR DATASET
         # --------------------------------------------------------
 
         df = cargar_datos(archivo)
 
         if df is None:
-            st.error("Formato de archivo no compatible.")
+
+            st.error(
+                "El formato del archivo no es compatible."
+            )
+
             st.stop()
+
 
         st.success(
             f"Archivo cargado correctamente: {archivo.name}"
@@ -131,15 +141,19 @@ if archivo is not None:
 
 
         # ========================================================
-        # VALIDACIÓN DE COLUMNAS
+        # VALIDACIÓN
         # ========================================================
 
         columnas_requeridas = [
-            "Fecha",
-            "Producto",
-            "Vendedor",
-            "Ciudad",
-            "Ventas"
+            "SaleID",
+            "Date",
+            "City",
+            "Vendor",
+            "Product",
+            "Units",
+            "UnitPrice",
+            "DiscountPct",
+            "Revenue"
         ]
 
         columnas_faltantes = [
@@ -148,12 +162,11 @@ if archivo is not None:
             if columna not in df.columns
         ]
 
-
         if columnas_faltantes:
 
             st.error(
-                "El archivo no contiene todas las columnas "
-                "necesarias para realizar el análisis."
+                "El dataset no contiene todas las columnas "
+                "necesarias."
             )
 
             st.warning(
@@ -161,9 +174,12 @@ if archivo is not None:
                 + ", ".join(columnas_faltantes)
             )
 
-            st.info(
-                "El dataset debe contener: "
-                + ", ".join(columnas_requeridas)
+            st.write(
+                "Columnas encontradas:"
+            )
+
+            st.write(
+                list(df.columns)
             )
 
             st.stop()
@@ -173,51 +189,61 @@ if archivo is not None:
         # INFORMACIÓN GENERAL
         # ========================================================
 
-        st.header("📌 Información general")
+        st.header("📌 Resumen general")
 
         col1, col2, col3, col4 = st.columns(4)
 
         with col1:
+
             st.metric(
-                "Registros",
-                f"{len(df):,}"
+                "💰 Ingresos",
+                f"${df['Revenue'].sum():,.0f}"
             )
 
         with col2:
+
             st.metric(
-                "Ventas totales",
-                f"${df['Ventas'].sum():,.0f}"
+                "📦 Unidades vendidas",
+                f"{df['Units'].sum():,.0f}"
             )
 
         with col3:
+
             st.metric(
-                "Productos",
-                f"{df['Producto'].nunique():,}"
+                "🧾 Transacciones",
+                f"{df['SaleID'].nunique():,}"
             )
 
         with col4:
+
             st.metric(
-                "Vendedores",
-                f"{df['Vendedor'].nunique():,}"
+                "🏷️ Productos",
+                f"{df['Product'].nunique():,}"
             )
 
 
         # ========================================================
-        # ANÁLISIS PRINCIPAL
+        # ANÁLISIS
         # ========================================================
 
-        st.header("📊 Análisis de ventas")
+        st.header("🏆 Principales resultados")
 
 
         # --------------------------------------------------------
-        # VENTAS POR PRODUCTO
+        # PRODUCTO
         # --------------------------------------------------------
 
         ventas_producto = (
-            df.groupby("Producto", as_index=False)["Ventas"]
-            .sum()
+            df.groupby(
+                "Product",
+                as_index=False
+            )
+            .agg(
+                Revenue=("Revenue", "sum"),
+                Units=("Units", "sum")
+            )
             .sort_values(
-                "Ventas",
+                "Revenue",
                 ascending=False
             )
         )
@@ -226,19 +252,24 @@ if archivo is not None:
 
 
         # --------------------------------------------------------
-        # VENTAS POR MES
+        # MES
         # --------------------------------------------------------
 
         ventas_mes = (
-            df.groupby("Mes", as_index=False)["Ventas"]
+            df.groupby(
+                "Month_Analysis",
+                as_index=False
+            )["Revenue"]
             .sum()
-            .sort_values("Mes")
+            .sort_values(
+                "Month_Analysis"
+            )
         )
 
         mes_top = (
             ventas_mes
             .sort_values(
-                "Ventas",
+                "Revenue",
                 ascending=False
             )
             .iloc[0]
@@ -246,14 +277,17 @@ if archivo is not None:
 
 
         # --------------------------------------------------------
-        # VENTAS POR VENDEDOR
+        # VENDEDOR
         # --------------------------------------------------------
 
         ventas_vendedor = (
-            df.groupby("Vendedor", as_index=False)["Ventas"]
+            df.groupby(
+                "Vendor",
+                as_index=False
+            )["Revenue"]
             .sum()
             .sort_values(
-                "Ventas",
+                "Revenue",
                 ascending=False
             )
         )
@@ -262,14 +296,17 @@ if archivo is not None:
 
 
         # --------------------------------------------------------
-        # VENTAS POR CIUDAD
+        # CIUDAD
         # --------------------------------------------------------
 
         ventas_ciudad = (
-            df.groupby("Ciudad", as_index=False)["Ventas"]
+            df.groupby(
+                "City",
+                as_index=False
+            )["Revenue"]
             .sum()
             .sort_values(
-                "Ventas",
+                "Revenue",
                 ascending=False
             )
         )
@@ -278,61 +315,54 @@ if archivo is not None:
 
 
         # ========================================================
-        # TARJETAS DE RESULTADOS
+        # TARJETAS
         # ========================================================
-
-        st.subheader("🏆 Principales resultados")
 
         col1, col2 = st.columns(2)
 
         with col1:
 
             st.metric(
-                "📦 Producto con mayores ventas",
-                str(producto_top["Producto"]),
-                f"${producto_top['Ventas']:,.0f}"
+                "📦 Producto líder",
+                str(producto_top["Product"]),
+                f"${producto_top['Revenue']:,.0f}"
             )
 
             st.metric(
-                "👤 Vendedor con mayores ventas",
-                str(vendedor_top["Vendedor"]),
-                f"${vendedor_top['Ventas']:,.0f}"
+                "👤 Vendedor líder",
+                str(vendedor_top["Vendor"]),
+                f"${vendedor_top['Revenue']:,.0f}"
             )
 
         with col2:
 
             st.metric(
-                "📅 Mes con mayores ventas",
-                str(mes_top["Mes"]),
-                f"${mes_top['Ventas']:,.0f}"
+                "📅 Mejor mes",
+                str(mes_top["Month_Analysis"]),
+                f"${mes_top['Revenue']:,.0f}"
             )
 
             st.metric(
-                "🌎 Ciudad con mayores ventas",
-                str(ciudad_top["Ciudad"]),
-                f"${ciudad_top['Ventas']:,.0f}"
+                "🌎 Ciudad líder",
+                str(ciudad_top["City"]),
+                f"${ciudad_top['Revenue']:,.0f}"
             )
 
 
         # ========================================================
-        # GRÁFICOS
+        # PRODUCTO MÁS VENDIDO POR INGRESOS
         # ========================================================
 
-        st.subheader("📈 Visualizaciones")
-
-
-        # --------------------------------------------------------
-        # GRÁFICO DE PRODUCTOS
-        # --------------------------------------------------------
+        st.subheader("📦 Productos con mayores ingresos")
 
         fig_producto = px.bar(
             ventas_producto.head(10),
-            x="Producto",
-            y="Ventas",
-            title="Top 10 productos por ventas",
+            x="Product",
+            y="Revenue",
+            title="Top 10 productos por ingresos",
             labels={
-                "Producto": "Producto",
-                "Ventas": "Ventas ($)"
+                "Product": "Producto",
+                "Revenue": "Ingresos"
             }
         )
 
@@ -346,18 +376,20 @@ if archivo is not None:
         )
 
 
-        # --------------------------------------------------------
-        # GRÁFICO DE VENTAS MENSUALES
-        # --------------------------------------------------------
+        # ========================================================
+        # VENTAS POR MES
+        # ========================================================
+
+        st.subheader("📅 Evolución mensual")
 
         fig_mes = px.bar(
             ventas_mes,
-            x="Mes",
-            y="Ventas",
-            title="Ventas por mes",
+            x="Month_Analysis",
+            y="Revenue",
+            title="Ingresos por mes",
             labels={
-                "Mes": "Mes",
-                "Ventas": "Ventas ($)"
+                "Month_Analysis": "Mes",
+                "Revenue": "Ingresos"
             }
         )
 
@@ -367,18 +399,20 @@ if archivo is not None:
         )
 
 
-        # --------------------------------------------------------
-        # GRÁFICO DE VENDEDORES
-        # --------------------------------------------------------
+        # ========================================================
+        # VENDEDORES
+        # ========================================================
+
+        st.subheader("👤 Rendimiento de vendedores")
 
         fig_vendedor = px.bar(
             ventas_vendedor.head(10),
-            x="Vendedor",
-            y="Ventas",
-            title="Top 10 vendedores por ventas",
+            x="Vendor",
+            y="Revenue",
+            title="Top 10 vendedores por ingresos",
             labels={
-                "Vendedor": "Vendedor",
-                "Ventas": "Ventas ($)"
+                "Vendor": "Vendedor",
+                "Revenue": "Ingresos"
             }
         )
 
@@ -392,18 +426,20 @@ if archivo is not None:
         )
 
 
-        # --------------------------------------------------------
-        # GRÁFICO DE CIUDADES
-        # --------------------------------------------------------
+        # ========================================================
+        # CIUDADES
+        # ========================================================
+
+        st.subheader("🌎 Rendimiento por ciudad")
 
         fig_ciudad = px.bar(
             ventas_ciudad,
-            x="Ciudad",
-            y="Ventas",
-            title="Ventas por ciudad",
+            x="City",
+            y="Revenue",
+            title="Ingresos por ciudad",
             labels={
-                "Ciudad": "Ciudad",
-                "Ventas": "Ventas ($)"
+                "City": "Ciudad",
+                "Revenue": "Ingresos"
             }
         )
 
@@ -418,7 +454,7 @@ if archivo is not None:
 
 
         # ========================================================
-        # HALLAZGOS AUTOMÁTICOS
+        # HALLAZGOS
         # ========================================================
 
         st.header("💡 Hallazgos principales")
@@ -427,31 +463,30 @@ if archivo is not None:
             f"""
             ### 📦 Producto líder
 
-            El producto **{producto_top['Producto']}** registró
-            las mayores ventas acumuladas con un valor de
-            **${producto_top['Ventas']:,.0f}**.
+            **{producto_top['Product']}** generó los mayores ingresos,
+            con **${producto_top['Revenue']:,.0f}** y
+            **{producto_top['Units']:,.0f} unidades vendidas**.
 
             ### 📅 Mejor mes
 
-            El período **{mes_top['Mes']}** presentó el mayor nivel
-            de ventas, alcanzando **${mes_top['Ventas']:,.0f}**.
+            **{mes_top['Month_Analysis']}** fue el período con mayores
+            ingresos, alcanzando **${mes_top['Revenue']:,.0f}**.
 
-            ### 👤 Mejor vendedor
+            ### 👤 Vendedor líder
 
-            El vendedor **{vendedor_top['Vendedor']}** obtuvo las
-            mayores ventas acumuladas, con
-            **${vendedor_top['Ventas']:,.0f}**.
+            **{vendedor_top['Vendor']}** registró los mayores ingresos
+            acumulados, con **${vendedor_top['Revenue']:,.0f}**.
 
             ### 🌎 Ciudad líder
 
-            La ciudad **{ciudad_top['Ciudad']}** concentró el mayor
-            valor de ventas, con **${ciudad_top['Ventas']:,.0f}**.
+            **{ciudad_top['City']}** concentró los mayores ingresos,
+            con **${ciudad_top['Revenue']:,.0f}**.
             """
         )
 
 
         # ========================================================
-        # EXPLORACIÓN DE DATOS
+        # EXPLORACIÓN DEL DATASET
         # ========================================================
 
         with st.expander("🔎 Explorar dataset"):
@@ -463,7 +498,7 @@ if archivo is not None:
                 use_container_width=True
             )
 
-            st.subheader("Estructura del dataset")
+            st.subheader("Información de columnas")
 
             informacion = pd.DataFrame({
                 "Columna": df.columns,
@@ -503,7 +538,7 @@ if archivo is not None:
 
 
     # ============================================================
-    # MANEJO DE ERRORES
+    # ERRORES
     # ============================================================
 
     except Exception as error:
@@ -522,7 +557,7 @@ if archivo is not None:
 else:
 
     st.info(
-        "👈 Carga un archivo Excel o CSV desde el menú lateral "
+        "👈 Carga un archivo CSV o Excel desde el menú lateral "
         "para comenzar el análisis."
     )
 
@@ -530,20 +565,22 @@ else:
         """
         ### 📊 Ventas360 AI
 
-        Esta aplicación analizará tus datos de ventas para responder
-        preguntas clave del negocio:
+        La aplicación analizará:
 
-        - 📦 ¿Qué producto genera más ventas?
-        - 📅 ¿Cuál es el mes con mejores resultados?
-        - 👤 ¿Qué vendedor vende más?
-        - 🌎 ¿En qué ciudad se concentra la mayor cantidad de ventas?
+        - 📦 Productos
+        - 📅 Evolución mensual
+        - 👤 Vendedores
+        - 🌎 Ciudades
+        - 📈 Unidades vendidas
+        - 💰 Ingresos
 
         ### 🚧 Próximamente
 
         - Filtros interactivos
-        - Análisis de clientes
-        - Análisis de rentabilidad
-        - Detección de anomalías
+        - Análisis por región
+        - Análisis por canal
+        - Análisis de descuentos
+        - Indicadores de rentabilidad
         - Inteligencia artificial
         - Recomendaciones de negocio
         """
